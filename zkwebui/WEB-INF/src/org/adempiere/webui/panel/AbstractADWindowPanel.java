@@ -299,6 +299,28 @@ public abstract class AbstractADWindowPanel extends AbstractUIPart implements To
 			checkad_user_id = (Integer)currSess.getAttribute("Check_AD_User_ID");
 		if (checkad_user_id!=Env.getAD_User_ID(ctx))
 		{
+			// Extended diagnostics (#4253 root-cause investigation): correlate each
+			// occurrence with JSESSIONID/desktop/IP/User-Agent/thread so production
+			// logs can classify the trigger (login race, session timeout, duplicated
+			// cookies, proxy caching) instead of guessing. Same message format as
+			// the PL-branch guard (commit 2084aec68b) for cross-branch comparison.
+			CLogger guardLog = CLogger.getCLogger(AbstractADWindowPanel.class);
+			Object nativeSess = (currSess == null) ? null : currSess.getNativeSession();
+			String diagJSession = (nativeSess instanceof javax.servlet.http.HttpSession)
+					? ((javax.servlet.http.HttpSession) nativeSess).getId() : "n/a";
+			String diagUA = Executions.getCurrent().getUserAgent();
+			if (diagUA != null && diagUA.length() > 120)
+				diagUA = diagUA.substring(0, 120);
+			guardLog.log(Level.WARNING, "Duplicated session detected (Bug 2832968 check): SessionUser="
+					+ checkad_user_id + ", ContextUser=" + Env.getAD_User_ID(ctx)
+					+ ", AttrNull=" + (currSess == null || currSess.getAttribute("Check_AD_User_ID") == null)
+					+ ", JSession=" + diagJSession
+					+ ", Desktop=" + Executions.getCurrent().getDesktop().getId()
+					+ ", IP=" + Executions.getCurrent().getRemoteAddr()
+					+ ", XFF=" + Executions.getCurrent().getHeader("X-Forwarded-For")
+					+ ", UA=" + diagUA
+					+ ", Thread=" + Thread.currentThread().getName()
+					+ ". Logging out stale session.");
 			SessionManager.getApplication().logout();
 		}
 		// End of temporary code for [ adempiere-ZK Web Client-2832968 ] User context lost?
